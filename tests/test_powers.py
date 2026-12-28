@@ -1,0 +1,50 @@
+import pytest
+
+from fast_puc import puc
+
+
+@pytest.mark.parametrize(
+    "value, unit, expected",
+    [
+        (1e-6, "m²", "1mm²"),
+        (1e-6, "m^2", "1mm^2"),
+        (1e-6, "m**2", "1mm**2"),
+        (5e-4, "m²", "500mm²"),
+        (1, "m²", "1m²"),
+        (5000, "m²", "5000m²"),
+        (123456, "m²", "123000m²"),
+        (2.5e6, " m²", "2.5 km²"),
+        (1e-9, "m³", "1mm³"),
+        (0.5, "m³", "500000000mm³"),
+        (1e-6, "m²/s", "1mm²/s"),
+        # Only the power of the first unit counts
+        (1e-3, "J/m²", "1mJ/m²"),
+        (1e-3, "V·s²", "1mV·s²"),
+        # Without a unit in the numerator, there is no prefix
+        (5000, "1/s", "50001/s"),
+        (5000, " s⁻¹", "5000 s⁻¹"),
+        (5000, " s^-1", "5000 s^-1"),
+        # Digits without power sign are part of the name
+        (1e-3, "H2", "1mH2"),
+        (1e-6, "Ω", "1µΩ"),
+    ],
+)
+def test_powers(value, unit, expected):
+    assert puc(value, unit) == expected
+
+
+def test_powers_array():
+    assert puc([1e-6, 2.5e-6], "m²") == ["1mm²", "2.5mm²"]
+    # A smaller prefix would add six digits
+    assert puc([1.0321e-6, 1.0322e-6], "m²") == ["1.0321mm²", "1.0322mm²"]
+
+
+def test_powers_precision_and_verbose():
+    assert puc(1.0321e-6, "m²", precision=5) == "1.0321mm²"
+    assert puc(1e-6, "m²", verbose=True) == ("1mm²", -6, "m")
+
+
+def test_powers_filecompatible():
+    assert puc(1.5e-6, "!m²") == "1p5mm2"
+    assert puc(1e-3, "!W·h") == "1mW-h"
+    assert puc(20, "!°") == "20deg"

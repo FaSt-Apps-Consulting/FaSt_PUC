@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 import numpy as np
 
 # Constants for special units and characters
 MICRO_SYMBOL = "µ"
+SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 DB_UNIT = "dB"
 PERCENT_UNIT = "%"
 # Numbers from here on are written in scientific notation
@@ -15,7 +17,21 @@ POSITIONAL_LIMIT = 1e9
 DEFAULT_PRECISION = 3
 # Array elements this much smaller than the largest one are rounding errors
 NOISE_LEVEL = 0.999e-9
-FILE_REPLACEMENTS = {MICRO_SYMBOL: "u", ".": "p", "/": "p", " ": "_"}
+FILE_REPLACEMENTS = {
+    MICRO_SYMBOL: "u",
+    ".": "p",
+    "/": "p",
+    " ": "_",
+    "·": "-",
+    "*": "-",
+    "^": "",
+    "°": "deg",
+    "Ω": "Ohm",
+    "⁻": "-",
+    **{superscript: str(digit) for digit, superscript in enumerate(SUPERSCRIPTS)},
+}
+# First unit of a string and its power, e.g. m², m^2 or m**2
+FIRST_UNIT = re.compile(rf"[^\W\d_{SUPERSCRIPTS}]+(?:(?:\^|\*\*)(-?\d+)|([⁻{SUPERSCRIPTS}]+))?")
 
 
 def _make_filecompatible(string: str) -> str:
@@ -43,6 +59,20 @@ SI_PREFIXES = [
 ]
 
 
+def _get_unit_power(unit: str) -> int | None:
+    """Get the power of the first unit, None if the unit cannot take a prefix."""
+    if unit.startswith("1/"):
+        return None
+    match = FIRST_UNIT.match(unit)
+    if match is None:
+        return 1
+    power = match[1] or match[2] or "1"
+    for digit, superscript in enumerate(SUPERSCRIPTS):
+        power = power.replace(superscript, str(digit))
+    power = int(power.replace("⁻", "-"))
+    return power if power > 0 else None
+
+
 def _to_text(value: float, digits: int) -> str:
     """Format a number with the given significant digits.
 
@@ -57,7 +87,7 @@ def _to_text(value: float, digits: int) -> str:
 class _Layout(NamedTuple):
     """Shared formatting for all elements of an array."""
 
-    mult: int  # exponent of the shared prefix
+    mult: int  # exponent of the shared prefix, including the power of the unit
     prefix: str
     last_digit: int  # exponent of the last digit shown, before applying the prefix
     noise: float  # values up to this magnitude are treated as zero
@@ -86,14 +116,14 @@ def _get_last_digit(values: np.ndarray, noise: float, last_digit: int) -> int:
     return last_digit
 
 
-def _get_layout(values: np.ndarray, precision: int | None, use_prefix: bool) -> _Layout:
+def _get_layout(values: np.ndarray, precision: int | None, power: int | None) -> _Layout:
     """Find one prefix and one rounding that suit all values.
 
     Args:
         values: Values that are shown together
         precision: Significant digits of the smallest value. None selects the default and
             adds digits until all different values can be told apart.
-        use_prefix: Whether the unit takes an SI prefix
+        power: Power of the unit with the prefix, None for no prefix
     """
     values = values[np.isfinite(values)]
     magnitudes = np.abs(values)
@@ -109,9 +139,9 @@ def _get_layout(values: np.ndarray, precision: int | None, use_prefix: bool) -> 
     if precision is None:
         last_digit = _get_last_digit(values, noise, last_digit)
 
-    mult, prefix = get_prefix(exponent) if use_prefix else (0, "")
+    mult, prefix = get_prefix(exponent, power)
     in_range = mult <= exponent < mult + 3
-    if use_prefix and in_range and mult - last_digit > 2 and mult > SI_PREFIXES[1][1]:
+    if power == 1 and in_range and mult - last_digit > 2 and mult > SI_PREFIXES[1][1]:
         # 1032.1 nm instead of 1.0321 µm
         mult, prefix = get_prefix(mult - 3)
 
@@ -136,7 +166,7 @@ def _format_in_layout(value: float, layout: _Layout) -> str:
 
 
 def _format_si_element(
-    val: float, precision: float, separator: str, unit: str
+    val: float, precision: float, separator: str, unit: str, power: int | None
 ) -> tuple[str, int, str]:
     """Format a single value with SI prefix.
 
@@ -145,6 +175,7 @@ def _format_si_element(
         precision: Number of significant digits
         separator: Separator between value and unit
         unit: Unit string
+        power: Power of the unit with the prefix, None for no prefix
 
     Returns:
         Tuple of (formatted string with SI prefix, multiplier, prefix)
@@ -169,11 +200,11 @@ def _format_si_element(
         exponent = np.floor(np.log10(val))
 
     # Fix special case
-    if int(precision) in [4, 5]:
+    if power == 1 and int(precision) in [4, 5]:
         # 1032.1 nm instead of 1.0321 µm
         exponent -= 3
 
-    mult, prefix = get_prefix(exponent)
+    mult, prefix = get_prefix(exponent, power)
 
     number = _to_text(sign * val * 10 ** (-mult), int(precision))
     return number + separator + prefix + unit, mult, prefix
@@ -251,7 +282,7 @@ def puc(
     elif precision is not None:
         digits = int(precision)
 
-    use_prefix = unit not in (DB_UNIT, PERCENT_UNIT)
+    power = None if unit in (DB_UNIT, PERCENT_UNIT) else _get_unit_power(unit)
     if unit == DB_UNIT:
         val = 10 * np.log10(val)
         reference = None if reference is None else 10 * np.log10(reference)
@@ -260,7 +291,7 @@ def puc(
         reference = None if reference is None else 100 * reference
 
     if reference is not None:
-        layout = _get_layout(reference.ravel(), digits, use_prefix)
+        layout = _get_layout(reference.ravel(), digits, power)
         results = [
             (
                 _format_in_layout(v, layout) + separator + layout.prefix + unit,
@@ -269,20 +300,12 @@ def puc(
             )
             for v in np.atleast_1d(val).ravel().tolist()
         ]
-    elif use_prefix:
-        results = [
-            _format_si_element(
-                val, DEFAULT_PRECISION if digits is None else digits, separator, unit
-            )
-        ]
+    elif unit in (DB_UNIT, PERCENT_UNIT):
+        number = _to_text(val, DEFAULT_PRECISION if digits is None else digits)
+        results = [(number + separator + unit, 0, "")]
     else:
-        results = [
-            (
-                _to_text(val, DEFAULT_PRECISION if digits is None else digits) + separator + unit,
-                0,
-                "",
-            )
-        ]
+        digits = DEFAULT_PRECISION if digits is None else digits
+        results = [_format_si_element(val, digits, separator, unit, power)]
 
     # Convert strings to be filename compatible
     if filecompatible:
@@ -299,16 +322,23 @@ def puc(
     return [string for string, _, _ in results]
 
 
-def get_prefix(exponent: float) -> tuple[int, str]:
+def get_prefix(exponent: float, power: int | None = 1) -> tuple[int, str]:
     """Get the SI prefix for a given exponent.
 
     Args:
         exponent: The exponent of the number in base 10
+        power: Power of the unit with the prefix, e.g. 2 for m². None for no prefix.
 
     Returns:
-        Tuple of (multiplier, prefix_symbol)
+        Tuple of (multiplier, prefix_symbol). The multiplier includes the power,
+        e.g. -6 for mm².
     """
-    for threshold, mult, prefix in SI_PREFIXES:
-        if exponent <= threshold:
-            return mult, prefix
+    if power is None:
+        return 0, ""
+    # The first entry only marks the lower end of the range
+    if exponent < SI_PREFIXES[1][1] * power:
+        return 0, ""
+    for _, mult, prefix in SI_PREFIXES[1:]:
+        if exponent < (mult + 3) * power:
+            return mult * power, prefix
     return 0, ""  # default case for very large numbers

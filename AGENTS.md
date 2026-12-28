@@ -19,8 +19,9 @@
 - **Unit Modifiers:**
     - Space (` `) or underscore (`_`) in the `unit` string automatically becomes the separator.
     - Exclamation mark (`!`) in the `unit` string enables `filecompatible` mode.
+- **Powers:** The power of the first unit counts: `1e-6 m²` is `1mm²`. Units without a numerator (`1/s`, `s⁻¹`) get no prefix. The multiplier in `verbose` includes the power.
 - **Special Units:** `dB` and `%` have hardcoded specialized formatting logic.
-- **Filename Safety:** `filecompatible=True` replaces `µ -> u`, `. -> p`, `/ -> p`, and ` -> _`.
+- **Filename Safety:** `filecompatible=True` replaces `µ -> u`, `. -> p`, `/ -> p`, ` -> _`, and characters such as `²`, `·`, `°`, `Ω` (see `FILE_REPLACEMENTS`).
 - **Rounding Quirk:** Uses `np.round`, which follows "round half to even" (e.g., `np.round(2.5)` is `2.0`).
 - **Precision 4/5 Special Case:** For scalars, if `int(precision)` is 4 or 5, the exponent is adjusted by -3 (e.g., prefers `1032.1 nm` over `1.0321 µm`).
 - **Input Types:** A scalar `value` returns one string; a list or NumPy array returns a flat list of strings.
