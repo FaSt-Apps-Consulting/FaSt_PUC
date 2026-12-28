@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
+
+from fast_puc import _quantities
 
 # Constants for special units and characters
 MICRO_SYMBOL = "µ"
@@ -210,8 +212,24 @@ def _format_si_element(
     return number + separator + prefix + unit, mult, prefix
 
 
+def _split_quantity(
+    value: Any, unit: str, precision: Any, takes_ratio: bool
+) -> tuple[Any, str, int | None, Any]:
+    """Get number, unit, power of the unit and unitless precision for a quantity."""
+    has_unit = _quantities.is_quantity(precision)
+    if not has_unit and precision is not None and np.ndim(precision) > 0:
+        raise TypeError("precision needs a unit if value has a unit")
+    if takes_ratio:
+        precision = _quantities.get_ratio(precision) if has_unit else precision
+        return _quantities.get_ratio(value), unit, None, precision
+    quantity = _quantities.read_quantity(value, unit)
+    if has_unit:
+        precision = _quantities.get_magnitude(precision, quantity.target)
+    return quantity.magnitude, quantity.unit, quantity.power, precision
+
+
 def puc(
-    value: float | np.ndarray | list[float] | tuple[float, ...] = 0,
+    value: float | np.ndarray | list[float] | tuple[float, ...] | Any = 0,
     unit: str = "",
     precision: float | np.ndarray | list[float] | None = None,
     verbose: bool = False,
@@ -223,11 +241,14 @@ def puc(
     strings that share one prefix and one rounding, so that they can be compared.
     The prefix suits the smallest non-zero value.
 
+    Pint and Astropy quantities bring their own unit. ``unit`` is then only needed for
+    modifiers, or to convert the quantity to another unit.
+
     With ``verbose=True`` the same shapes hold, but each element is a
     ``(string, multiplier, prefix)`` tuple.
 
     Args:
-        value: Numeric value or array of values to format
+        value: Number, array of numbers, or Pint or Astropy quantity to format
         unit: Unit string with optional modifiers (" ", "_", "!", "dB", "%")
         precision: Number of significant digits. By default, 3 digits are used, and
             arrays get more if this is needed to tell their values apart. For arrays,
@@ -242,6 +263,7 @@ def puc(
 
     Raises:
         ValueError: If value is complex or cannot be converted to float
+        TypeError: If only one of value and an array as precision has a unit
     """
     # Validate inputs
     if not isinstance(unit, str):
@@ -251,17 +273,7 @@ def puc(
     if not isinstance(filecompatible, bool):
         raise TypeError("filecompatible must be a boolean")
 
-    # Convert value to float array
-    if np.iscomplexobj(value):
-        raise ValueError("Cannot format complex values, use e.g. abs(value) or value.real")
-    try:
-        val = np.squeeze(np.asarray(value)).astype(float)
-    except (ValueError, TypeError) as e:
-        raise ValueError(f"Cannot convert value '{value}' to float: {e!s}")
-
-    is_scalar = val.ndim == 0
-
-    # preprocess input
+    # Read modifiers from the unit
     separator = ""
     if " " in unit:
         separator = " "
@@ -274,6 +286,26 @@ def puc(
         filecompatible = True
         unit = unit.replace("!", "")
 
+    # Split values with units (Pint, Astropy) into number and unit
+    takes_ratio = unit in (DB_UNIT, PERCENT_UNIT)
+    power = None if takes_ratio else _get_unit_power(unit)
+    if _quantities.is_quantity(value):
+        value, unit, power, precision = _split_quantity(value, unit, precision, takes_ratio)
+    elif _quantities.is_quantity(precision):
+        raise TypeError("precision can only have a unit if value has a unit")
+    elif isinstance(value, (list, tuple)) and any(map(_quantities.is_quantity, value)):
+        raise TypeError("Lists of quantities are not supported, use one array with a unit")
+
+    # Convert value to float array
+    if np.iscomplexobj(value):
+        raise ValueError("Cannot format complex values, use e.g. abs(value) or value.real")
+    try:
+        val = np.squeeze(np.asarray(value)).astype(float)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"Cannot convert value '{value}' to float: {e!s}")
+
+    is_scalar = val.ndim == 0
+
     # Array that defines the shared layout, None for a scalar on its own
     reference = None if is_scalar else val
     digits = None
@@ -282,11 +314,10 @@ def puc(
     elif precision is not None:
         digits = int(precision)
 
-    power = None if unit in (DB_UNIT, PERCENT_UNIT) else _get_unit_power(unit)
-    if unit == DB_UNIT:
+    if takes_ratio and unit == DB_UNIT:
         val = 10 * np.log10(val)
         reference = None if reference is None else 10 * np.log10(reference)
-    elif unit == PERCENT_UNIT:
+    elif takes_ratio:
         val = 100 * val
         reference = None if reference is None else 100 * reference
 
@@ -300,7 +331,7 @@ def puc(
             )
             for v in np.atleast_1d(val).ravel().tolist()
         ]
-    elif unit in (DB_UNIT, PERCENT_UNIT):
+    elif takes_ratio:
         number = _to_text(val, DEFAULT_PRECISION if digits is None else digits)
         results = [(number + separator + unit, 0, "")]
     else:

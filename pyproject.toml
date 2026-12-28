@@ -24,6 +24,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "astropy>=8.0.3",
+    "pint>=0.26.2",
     "pytest>=8.0.0",
 ]
 
