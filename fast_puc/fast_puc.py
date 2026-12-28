@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import numpy as np
 
 # Constants for special units and characters
@@ -10,6 +12,9 @@ DB_UNIT = "dB"
 PERCENT_UNIT = "%"
 # Numbers from here on are written in scientific notation
 POSITIONAL_LIMIT = 1e9
+DEFAULT_PRECISION = 3
+# Array elements this much smaller than the largest one are rounding errors
+NOISE_LEVEL = 0.999e-9
 FILE_REPLACEMENTS = {MICRO_SYMBOL: "u", ".": "p", "/": "p", " ": "_"}
 
 
@@ -49,60 +54,85 @@ def _to_text(value: float, digits: int) -> str:
     return string
 
 
-def format_db_value(
-    val: float | np.ndarray, precision: int, separator: str, unit: str
-) -> list[str]:
-    """Format value(s) in decibels.
+class _Layout(NamedTuple):
+    """Shared formatting for all elements of an array."""
+
+    mult: int  # exponent of the shared prefix
+    prefix: str
+    last_digit: int  # exponent of the last digit shown, before applying the prefix
+    noise: float  # values up to this magnitude are treated as zero
+    scientific: bool
+
+
+def _exponent(value: float, digits: int) -> int:
+    """Get the decimal exponent of a value after rounding to significant digits."""
+    return int(f"{value:.{digits - 1}e}".split("e")[1])
+
+
+def _get_last_digit(values: np.ndarray, noise: float, last_digit: int) -> int:
+    """Lower the exponent of the last digit until all different values look different."""
+    distinct = np.unique(np.where(np.abs(values) > noise, values, 0))
+    steps = np.diff(distinct)
+    steps = steps[steps > noise]
+    if steps.size == 0:
+        return last_digit
+    # The offset absorbs floating point errors, e.g. 1.02 - 1.01 = 0.00999...
+    needed = int(np.floor(np.log10(steps.min()) + 1e-6))
+    last_digit = min(last_digit, needed)
+    # Rounding halves hides or distorts steps, e.g. 1001.5 and 1002.5 both become 1002
+    scaled = distinct * 10.0**-last_digit
+    if needed <= last_digit and np.abs(scaled - np.round(scaled)).max() > 0.49:
+        last_digit -= 1
+    return last_digit
+
+
+def _get_layout(values: np.ndarray, precision: int | None, use_prefix: bool) -> _Layout:
+    """Find one prefix and one rounding that suit all values.
 
     Args:
-        val: Value or array of values to format
-        precision: Number of significant digits
-        separator: Separator between value and unit
-        unit: Unit string
-
-    Returns:
-        List of formatted strings with dB unit
+        values: Values that are shown together
+        precision: Significant digits of the smallest value. None selects the default and
+            adds digits until all different values can be told apart.
+        use_prefix: Whether the unit takes an SI prefix
     """
-    values = np.atleast_1d(np.asarray(val, dtype=float)).ravel()
-    return [_to_text(10 * np.log10(v), precision) + separator + unit for v in values]
+    values = values[np.isfinite(values)]
+    magnitudes = np.abs(values)
+    noise = float(magnitudes.max(initial=0) * NOISE_LEVEL)
+    magnitudes = magnitudes[magnitudes > noise]
+    if magnitudes.size == 0:
+        return _Layout(0, "", 0, noise, False)
+
+    digits = DEFAULT_PRECISION if precision is None else max(precision, 1)
+    smallest = float(magnitudes.min())
+    exponent = _exponent(smallest, digits)
+    last_digit = exponent - digits + 1
+    if precision is None:
+        last_digit = _get_last_digit(values, noise, last_digit)
+
+    mult, prefix = get_prefix(exponent) if use_prefix else (0, "")
+    in_range = mult <= exponent < mult + 3
+    if use_prefix and in_range and mult - last_digit > 2 and mult > SI_PREFIXES[1][1]:
+        # 1032.1 nm instead of 1.0321 µm
+        mult, prefix = get_prefix(mult - 3)
+
+    scaled = smallest * 10.0**-mult
+    return _Layout(mult, prefix, last_digit, noise, not 1e-4 <= scaled < POSITIONAL_LIMIT)
 
 
-def format_percent_value(
-    val: float | np.ndarray, precision: int, separator: str, unit: str
-) -> list[str]:
-    """Format value(s) as percentage.
-
-    Args:
-        val: Value or array of values to format
-        precision: Number of significant digits
-        separator: Separator between value and unit
-        unit: Unit string
-
-    Returns:
-        List of formatted strings with percent unit
-    """
-    values = np.atleast_1d(np.asarray(val, dtype=float)).ravel()
-    return [_to_text(100 * v, precision) + separator + unit for v in values]
-
-
-def _resolve_precision_per_element(
-    precision: float | np.ndarray | list[float], values: np.ndarray
-) -> np.ndarray:
-    """Resolve scalar or dynamic precision into one precision per value.
-
-    When ``precision`` is an array, the automatic precision is derived from the
-    minimum non-zero difference between its elements.
-    """
-    if not np.isscalar(precision):
-        with np.errstate(divide="ignore", invalid="ignore"):
-            diffs = np.abs(np.diff(precision))
-            min_diff = np.min(diffs[diffs > 0]) if np.any(diffs > 0) else 1
-            data_exponent = np.floor(np.log10(min_diff))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            per_element = np.abs(data_exponent - np.floor(np.log10(np.abs(values)))) + 1
-        # Zeros short-circuit before precision is used; mask to avoid log10(0) -> inf
-        return np.where(np.abs(values) == 0, 0.0, per_element)
-    return np.full(np.shape(values), float(np.asarray(precision).item()))
+def _format_in_layout(value: float, layout: _Layout) -> str:
+    """Format the number of a single array element, without prefix and unit."""
+    if not np.isfinite(value):
+        return f"{value:g}"
+    if abs(value) <= layout.noise:
+        return "0"
+    if layout.scientific:
+        digits = _exponent(abs(value), 1) - layout.last_digit + 1
+        return f"{value * 10.0**-layout.mult:.{max(digits, 1)}g}"
+    decimals = layout.mult - layout.last_digit
+    string = f"{np.round(value * 10.0**-layout.mult, decimals):.{max(decimals, 0)}f}"
+    if "." in string:
+        string = string.rstrip("0").rstrip(".")
+    return "0" if string == "-0" else string
 
 
 def _format_si_element(
@@ -149,43 +179,29 @@ def _format_si_element(
     return number + separator + prefix + unit, mult, prefix
 
 
-def format_si_value(
-    val: float | np.ndarray, precision: float | np.ndarray | list[float], separator: str, unit: str
-) -> list[tuple[str, int, str]]:
-    """Format value(s) with SI prefix.
-
-    Args:
-        val: Value(s) to format (can be positive or negative)
-        precision: Number of significant digits or array for dynamic precision
-        separator: Separator between value and unit
-        unit: Unit string
-
-    Returns:
-        List of (formatted string with SI prefix, multiplier, prefix) per element
-    """
-    values = np.atleast_1d(np.asarray(val, dtype=float)).ravel()
-    precisions = _resolve_precision_per_element(precision, values)
-    return [_format_si_element(v, p, separator, unit) for v, p in zip(values, precisions)]
-
-
 def puc(
     value: float | np.ndarray | list[float] | tuple[float, ...] = 0,
     unit: str = "",
-    precision: float | np.ndarray | list[float] = 3,
+    precision: float | np.ndarray | list[float] | None = None,
     verbose: bool = False,
     filecompatible: bool = False,
 ) -> str | tuple[str, int, str] | list[str] | list[tuple[str, int, str]]:
     """Format values with SI unit prefixes.
 
-    Vectorized: when ``value`` is a list or NumPy array, a flat list of formatted
-    strings is returned (one per element). A scalar input returns a single string.
+    A scalar returns a single string. A list or NumPy array returns a flat list of
+    strings that share one prefix and one rounding, so that they can be compared.
+    The prefix suits the smallest non-zero value.
+
     With ``verbose=True`` the same shapes hold, but each element is a
     ``(string, multiplier, prefix)`` tuple.
 
     Args:
         value: Numeric value or array of values to format
         unit: Unit string with optional modifiers (" ", "_", "!", "dB", "%")
-        precision: Number of significant digits, or array for dynamic precision
+        precision: Number of significant digits. By default, 3 digits are used, and
+            arrays get more if this is needed to tell their values apart. For arrays,
+            the number refers to the smallest value. If precision is an array, value is
+            formatted as if it was part of that array.
         verbose: If True, return additional formatting information
         filecompatible: If True, return filename-safe string
 
@@ -214,13 +230,6 @@ def puc(
 
     is_scalar = val.ndim == 0
 
-    # Ensure precision is scalar for dB and % formatting
-    if not np.isscalar(precision):
-        # Fallback to default if we can't easily determine a scalar precision
-        p_val = 3
-    else:
-        p_val = int(np.asarray(precision).item())
-
     # preprocess input
     separator = ""
     if " " in unit:
@@ -234,12 +243,46 @@ def puc(
         filecompatible = True
         unit = unit.replace("!", "")
 
+    # Array that defines the shared layout, None for a scalar on its own
+    reference = None if is_scalar else val
+    digits = None
+    if precision is not None and np.ndim(precision) > 0:
+        reference = np.asarray(precision, dtype=float)
+    elif precision is not None:
+        digits = int(precision)
+
+    use_prefix = unit not in (DB_UNIT, PERCENT_UNIT)
     if unit == DB_UNIT:
-        results = [(s, 0, "") for s in format_db_value(val, p_val, separator, unit)]
+        val = 10 * np.log10(val)
+        reference = None if reference is None else 10 * np.log10(reference)
     elif unit == PERCENT_UNIT:
-        results = [(s, 0, "") for s in format_percent_value(val, p_val, separator, unit)]
+        val = 100 * val
+        reference = None if reference is None else 100 * reference
+
+    if reference is not None:
+        layout = _get_layout(reference.ravel(), digits, use_prefix)
+        results = [
+            (
+                _format_in_layout(v, layout) + separator + layout.prefix + unit,
+                layout.mult,
+                layout.prefix,
+            )
+            for v in np.atleast_1d(val).ravel().tolist()
+        ]
+    elif use_prefix:
+        results = [
+            _format_si_element(
+                val, DEFAULT_PRECISION if digits is None else digits, separator, unit
+            )
+        ]
     else:
-        results = format_si_value(val, precision, separator, unit)
+        results = [
+            (
+                _to_text(val, DEFAULT_PRECISION if digits is None else digits) + separator + unit,
+                0,
+                "",
+            )
+        ]
 
     # Convert strings to be filename compatible
     if filecompatible:

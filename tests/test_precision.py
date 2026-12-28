@@ -12,9 +12,9 @@ def test_precision():
 
 
 def test_precision_vector():
-    assert puc(1.001, "m", precision=[1.01, 1.02, 1.03]) == "1m"  # should be 1001mm
+    assert puc(1.001, "m", precision=[1.01, 1.02, 1.03]) == "1m"
     assert puc(1.001, "m", precision=[1.001, 1.002, 1.003]) == "1001mm"
-    assert puc(1.001, "m", precision=[1.0001, 1.0002, 1.0003]) == "1.001m"  # should be 1001.0mm
+    assert puc(1.001, "m", precision=[1.0001, 1.0002, 1.0003]) == "1001mm"
 
 
 def test_zero_with_array_precision():
@@ -32,3 +32,8 @@ def test_brittle_precision():
     # Precision calculated as 4.000...1 should still trigger nm logic
     assert puc(1032.1e-9, "m", precision=5.0) == "1032.1nm"
     assert puc(1032.1e-9, "m", precision=4.0) == "1032nm"
+
+
+def test_precision_array_matches_whole_array():
+    x = np.array([1e-3, 1.5e-3, 2])
+    assert [puc(v, "m", precision=x) for v in x] == puc(x, "m") == ["1mm", "1.5mm", "2000mm"]

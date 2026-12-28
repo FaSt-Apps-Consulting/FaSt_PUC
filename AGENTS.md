@@ -13,14 +13,16 @@
 - **SI Prefixes:** Defined in `SI_PREFIXES` constant as `(threshold, multiplier, symbol)`.
 
 ## High-Signal Context
-- **Dynamic Precision:** The `precision` argument to `puc()` can be a NumPy array. If so, precision is automatically calculated based on the minimum non-zero difference between array elements.
+- **Array Layout:** All elements of an array share one prefix and one rounding (`_get_layout`). The smallest non-zero value defines the prefix; without an explicit `precision`, digits are added until different values look different. More than two decimals select the next smaller prefix.
+- **Array as Precision:** `puc(x[0], precision=x)` formats a value as it would appear in `puc(x)`.
+- **Rounding Errors:** Array elements about 1e9 times smaller than the largest one are shown as zero.
 - **Unit Modifiers:**
     - Space (` `) or underscore (`_`) in the `unit` string automatically becomes the separator.
     - Exclamation mark (`!`) in the `unit` string enables `filecompatible` mode.
 - **Special Units:** `dB` and `%` have hardcoded specialized formatting logic.
 - **Filename Safety:** `filecompatible=True` replaces `µ -> u`, `. -> p`, `/ -> p`, and ` -> _`.
 - **Rounding Quirk:** Uses `np.round`, which follows "round half to even" (e.g., `np.round(2.5)` is `2.0`).
-- **Precision 4/5 Special Case:** If `int(precision)` is 4 or 5, the exponent is adjusted by -3 (e.g., prefers `1032.1 nm` over `1.0321 µm`).
+- **Precision 4/5 Special Case:** For scalars, if `int(precision)` is 4 or 5, the exponent is adjusted by -3 (e.g., prefers `1032.1 nm` over `1.0321 µm`).
 - **Input Types:** A scalar `value` returns one string; a list or NumPy array returns a flat list of strings.
 - **Scientific Notation:** Only used for numbers outside the prefix range (see `_to_text`).
 
