@@ -2,8 +2,8 @@
 
 ## Development Commands
 - **Test:** `uv run pytest` (uses `pytest`)
-- **Lint:** `uv run ruff check .`
-- **Format:** `uv run ruff format .`
+- **Lint:** `uvx ruff check .`
+- **Format:** `uvx ruff format .`
 - **Build:** `uv build`
 - **Environment:** Project uses `uv` for dependency management.
 
@@ -21,9 +21,9 @@
 - **Filename Safety:** `filecompatible=True` replaces `µ -> u`, `. -> p`, `/ -> p`, and ` -> _`.
 - **Rounding Quirk:** Uses `np.round`, which follows "round half to even" (e.g., `np.round(2.5)` is `2.0`).
 - **Precision 4/5 Special Case:** If `int(precision)` is 4 or 5, the exponent is adjusted by -3 (e.g., prefers `1032.1 nm` over `1.0321 µm`).
-- **Input Types:** While `puc()` accepts NumPy arrays for `value`, it currently formats only the *first* element of the array into a single string.
+- **Input Types:** A scalar `value` returns one string; a list or NumPy array returns a flat list of strings.
 - **Scientific Notation:** The retry logic for increasing precision is triggered for any scientific notation (both `e+` and `e-`).
 
 ## Verification Checklist
-- [ ] Run `uv run ruff check .` to ensure no linting regressions.
+- [ ] Run `uvx ruff check .` to ensure no linting regressions.
 - [ ] Run `uv run pytest` to verify unit conversion edge cases.

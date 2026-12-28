@@ -17,6 +17,7 @@ def _make_filecompatible(string: str) -> str:
         string = string.replace(old, new)
     return string
 
+
 # SI prefix definitions: (exponent threshold, multiplier, prefix symbol)
 SI_PREFIXES = [
     (-19, 0, ""),  # below this, no prefix
@@ -240,9 +241,7 @@ def puc(
 
     # Convert strings to be filename compatible
     if filecompatible:
-        results = [
-            (_make_filecompatible(string), mult, prefix) for string, mult, prefix in results
-        ]
+        results = [(_make_filecompatible(string), mult, prefix) for string, mult, prefix in results]
 
     if is_scalar:
         string, mult, prefix = results[0]

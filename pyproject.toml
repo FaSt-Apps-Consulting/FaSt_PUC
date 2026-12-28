@@ -14,11 +14,16 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Typing :: Typed",
 ]
 keywords = ["unit"]
 requires-python = ">=3.12"
 dependencies = [
-    "numpy>=1.2.0",
+    "numpy>=1.26",
+]
+
+[dependency-groups]
+dev = [
     "pytest>=8.0.0",
 ]
 
@@ -32,3 +37,4 @@ build-backend = "hatchling.build"
 [tool.ruff]
 lint.fixable = ["ALL"]
 line-length = 100
+extend-exclude = ["*.md"]  # keep aligned comments in the README
