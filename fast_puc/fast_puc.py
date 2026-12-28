@@ -8,6 +8,8 @@ import numpy as np
 MICRO_SYMBOL = "µ"
 DB_UNIT = "dB"
 PERCENT_UNIT = "%"
+# Numbers from here on are written in scientific notation
+POSITIONAL_LIMIT = 1e9
 FILE_REPLACEMENTS = {MICRO_SYMBOL: "u", ".": "p", "/": "p", " ": "_"}
 
 
@@ -36,6 +38,17 @@ SI_PREFIXES = [
 ]
 
 
+def _to_text(value: float, digits: int) -> str:
+    """Format a number with the given significant digits.
+
+    Scientific notation is only used for very large and very small numbers.
+    """
+    string = f"{value:.{digits}g}"
+    if "e" in string and 1 <= abs(value) < POSITIONAL_LIMIT:
+        string = f"{float(string):.0f}"
+    return string
+
+
 def format_db_value(
     val: float | np.ndarray, precision: int, separator: str, unit: str
 ) -> list[str]:
@@ -51,7 +64,7 @@ def format_db_value(
         List of formatted strings with dB unit
     """
     values = np.atleast_1d(np.asarray(val, dtype=float)).ravel()
-    return [f"{{0:.{precision}g}}".format(10 * np.log10(v)) + separator + unit for v in values]
+    return [_to_text(10 * np.log10(v), precision) + separator + unit for v in values]
 
 
 def format_percent_value(
@@ -69,7 +82,7 @@ def format_percent_value(
         List of formatted strings with percent unit
     """
     values = np.atleast_1d(np.asarray(val, dtype=float)).ravel()
-    return [f"{{0:.{precision}g}}".format(100 * v) + separator + unit for v in values]
+    return [_to_text(100 * v, precision) + separator + unit for v in values]
 
 
 def _resolve_precision_per_element(
@@ -132,21 +145,8 @@ def _format_si_element(
 
     mult, prefix = get_prefix(exponent)
 
-    # First attempt at formatting
-    string = (
-        f"{{0:.{int(precision)}g}}".format(sign * val * 10 ** (-mult)) + separator + prefix + unit
-    )
-
-    # If we got scientific notation, try with one more digit of precision
-    if "e" in string.lower():
-        string = (
-            f"{{0:.{int(precision + 1)}g}}".format(sign * val * 10 ** (-mult))
-            + separator
-            + prefix
-            + unit
-        )
-
-    return string, mult, prefix
+    number = _to_text(sign * val * 10 ** (-mult), int(precision))
+    return number + separator + prefix + unit, mult, prefix
 
 
 def format_si_value(

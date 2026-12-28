@@ -22,7 +22,7 @@
 - **Rounding Quirk:** Uses `np.round`, which follows "round half to even" (e.g., `np.round(2.5)` is `2.0`).
 - **Precision 4/5 Special Case:** If `int(precision)` is 4 or 5, the exponent is adjusted by -3 (e.g., prefers `1032.1 nm` over `1.0321 µm`).
 - **Input Types:** A scalar `value` returns one string; a list or NumPy array returns a flat list of strings.
-- **Scientific Notation:** The retry logic for increasing precision is triggered for any scientific notation (both `e+` and `e-`).
+- **Scientific Notation:** Only used for numbers outside the prefix range (see `_to_text`).
 
 ## Verification Checklist
 - [ ] Run `uvx ruff check .` to ensure no linting regressions.

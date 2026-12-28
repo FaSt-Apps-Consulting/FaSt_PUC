@@ -11,3 +11,13 @@ def test_cornercases():
     assert puc(999.999, "W") == "1kW"
     assert puc(9.999e-4, "W") == "1mW"
     assert puc(999.999999, "m", precision=2) == "1km"
+
+
+def test_no_scientific_notation_for_everyday_values():
+    assert puc(250, "m", precision=1) == "200m"
+    assert puc(-250, "m", precision=1) == "-200m"
+    assert puc(12.34, "%") == "1230%"
+    assert puc(12.34, "%", precision=1) == "1000%"
+    assert puc(123456, "m", precision=2) == "120km"
+    assert puc(1e20, "m") == "1e+20m"
+    assert puc(1e-20, "m") == "1e-20m"
