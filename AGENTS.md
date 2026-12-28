@@ -20,7 +20,7 @@
 - **Unit Modifiers:**
     - Space (` `) or underscore (`_`) in the `unit` string automatically becomes the separator.
     - Exclamation mark (`!`) in the `unit` string enables `filecompatible` mode.
-- **Powers:** The power of the first unit counts: `1e-6 m²` is `1mm²`. Units without a numerator (`1/s`, `s⁻¹`) get no prefix. The multiplier in `verbose` includes the power.
+- **Powers:** The power of the first unit counts: `1e-6 m²` is `1mm²`. Values down to 0.01 (`m²`) or 0.001 (`m³`) keep the larger prefix: `0.5m²`, not `500000mm²`. Units without a numerator (`1/s`, `s⁻¹`) get no prefix. The multiplier in `verbose` includes the power.
 - **Special Units:** `dB` and `%` have hardcoded specialized formatting logic.
 - **Filename Safety:** `filecompatible=True` replaces `µ -> u`, `. -> p`, `/ -> p`, ` -> _`, and characters such as `²`, `·`, `°`, `Ω` (see `FILE_REPLACEMENTS`).
 - **Rounding Quirk:** Uses `np.round`, which follows "round half to even" (e.g., `np.round(2.5)` is `2.0`).

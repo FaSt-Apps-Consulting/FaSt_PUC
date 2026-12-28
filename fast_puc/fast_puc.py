@@ -366,10 +366,16 @@ def get_prefix(exponent: float, power: int | None = 1) -> tuple[int, str]:
     """
     if power is None:
         return 0, ""
+    # Prefixes of m² are six digits apart, so 0.5m² is shorter than 500000mm².
+    # Allow values down to 0.01 for m² and down to 0.001 for m³ and above.
+    leeway = min(power, 3) if power > 1 else 0
     # The first entry only marks the lower end of the range
-    if exponent < SI_PREFIXES[1][1] * power:
+    if exponent < SI_PREFIXES[1][1] * power - leeway:
         return 0, ""
-    for _, mult, prefix in SI_PREFIXES[1:]:
-        if exponent < (mult + 3) * power:
+    for _, mult, prefix in SI_PREFIXES[1:-1]:
+        if exponent < (mult + 3) * power - leeway:
             return mult * power, prefix
+    _, mult, prefix = SI_PREFIXES[-1]
+    if exponent < (mult + 3) * power:
+        return mult * power, prefix
     return 0, ""  # default case for very large numbers

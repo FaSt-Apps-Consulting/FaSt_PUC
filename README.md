@@ -73,6 +73,7 @@ puc(1030e-9, "!m")  # "1p03um" # file name compatible with special character !
 
 # Powers
 puc(1e-6, "m²")     # "1mm²"   # also m^2 and m**2
+puc(0.5, "m²")      # "0.5m²"  # shorter than 500000mm²
 ```
 
 ### Precision Control
