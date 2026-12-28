@@ -194,7 +194,7 @@ def puc(
         (string, multiplier, prefix) tuple (or list of tuples)
 
     Raises:
-        ValueError: If value cannot be converted to float
+        ValueError: If value is complex or cannot be converted to float
     """
     # Validate inputs
     if not isinstance(unit, str):
@@ -205,6 +205,8 @@ def puc(
         raise TypeError("filecompatible must be a boolean")
 
     # Convert value to float array
+    if np.iscomplexobj(value):
+        raise ValueError("Cannot format complex values, use e.g. abs(value) or value.real")
     try:
         val = np.squeeze(np.asarray(value)).astype(float)
     except (ValueError, TypeError) as e:

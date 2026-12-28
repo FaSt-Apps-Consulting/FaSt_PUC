@@ -1,3 +1,6 @@
+import numpy as np
+import pytest
+
 from fast_puc import puc
 
 
@@ -21,3 +24,15 @@ def test_no_scientific_notation_for_everyday_values():
     assert puc(123456, "m", precision=2) == "120km"
     assert puc(1e20, "m") == "1e+20m"
     assert puc(1e-20, "m") == "1e-20m"
+
+
+@pytest.mark.parametrize("value", [1 + 2j, [1, 2j], np.array([1 + 0j])])
+def test_complex_raises(value):
+    with pytest.raises(ValueError, match="complex"):
+        puc(value, "m")
+
+
+def test_nan_and_inf():
+    assert puc(float("nan"), "m") == "nanm"
+    assert puc(float("inf"), "m") == "infm"
+    assert puc([], "m") == []
