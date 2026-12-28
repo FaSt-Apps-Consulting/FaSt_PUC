@@ -10,6 +10,7 @@
 ## Core Architecture
 - **Entrypoint:** `fast_puc.puc` (aliased in `fast_puc/__init__.py`).
 - **Logic:** Main SI conversion logic is in `fast_puc/fast_puc.py`.
+- **Quantities:** `fast_puc/_quantities.py` splits Pint and Astropy quantities into number and unit. It must not import either package; both are dev dependencies only.
 - **SI Prefixes:** Defined in `SI_PREFIXES` constant as `(threshold, multiplier, symbol)`.
 
 ## High-Signal Context
