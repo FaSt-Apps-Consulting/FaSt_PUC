@@ -300,7 +300,7 @@ def puc(
     if np.iscomplexobj(value):
         raise ValueError("Cannot format complex values, use e.g. abs(value) or value.real")
     try:
-        val = np.squeeze(np.asarray(value)).astype(float)
+        val = np.asarray(value).astype(float)
     except (ValueError, TypeError) as e:
         raise ValueError(f"Cannot convert value '{value}' to float: {e!s}")
 

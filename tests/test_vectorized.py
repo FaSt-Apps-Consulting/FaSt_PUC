@@ -17,6 +17,17 @@ def test_vector_input_numpy():
     assert puc(np.array([[1e-3], [2e-3]]), "m") == ["1mm", "2mm"]
 
 
+def test_vector_single_element():
+    assert puc([5], "m") == ["5m"]
+    assert puc(np.array([[5e-3]]), "m") == ["5mm"]
+    assert puc([1.0321e-6], "m", precision=5) == ["1032.1nm"]
+    assert puc([0.5], "%") == ["50%"]
+    assert puc([100], "dB") == ["20dB"]
+    assert puc([5], "m", verbose=True) == [("5m", 0, "")]
+    # Zero-dimensional arrays are scalars
+    assert puc(np.array(5), "m") == "5m"
+
+
 def test_vector_verbose():
     assert puc(np.array([1e-3, 2e-3]), "m", verbose=True) == [
         ("1mm", -3, "m"),
